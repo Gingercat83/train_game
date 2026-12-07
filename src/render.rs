@@ -48,6 +48,7 @@ impl DynamicRender for Entity {
     fn render(&self, screen_position_meters: f64) -> Result<()> {
         let meter_offset = self.position_meters - screen_position_meters;
 
+        // if it is off the screen, don't render
         if meter_offset < 0.0 {
             return Ok(());
         }
@@ -57,6 +58,7 @@ impl DynamicRender for Entity {
         let Position { mut x, y } = self.element.position;
         x += offset;
 
+        // if it is off the screen, don't render
         if x > MAX_WIDTH {
             return Ok(());
         }

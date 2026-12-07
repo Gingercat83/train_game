@@ -50,6 +50,16 @@ impl Trees {
             },
         })
     }
+
+    pub fn cleanup(&mut self, train_position: f64) {
+        let new_trees: Vec<Entity> = self
+            .trees
+            .iter()
+            .cloned()
+            .filter(|t| t.position_meters >= train_position)
+            .collect();
+        self.trees = new_trees;
+    }
 }
 
 fn generate_trees(game: &mut Game) {
@@ -83,10 +93,7 @@ fn generate_station(game: &mut Game) {
 }
 
 fn generate_signals(game: &mut Game) {
-    // // generate signal after station
-    // game.signals.add_signal(Signal::new(
-    //     game.next_station().get_position_meters() + 160.0,
-    // ));
+    game.signals.wipe();
 
     let junctions: Box<[_]> = game.tracks.get_junctions().collect();
 
@@ -101,7 +108,7 @@ fn generate_signals(game: &mut Game) {
         // if this is the last junction, do not generate signals before it
         // because it is at the station
         if i == junctions.len() - 1 {
-            continue
+            continue;
         }
 
         // get the previous junction if it exists
@@ -109,13 +116,17 @@ fn generate_signals(game: &mut Game) {
         // generating signals before it
         let prev_junc = if i > 0 { &junctions[i - 1] } else { continue };
 
+        // do not generate signals behind the train
+        if prev_junc.start_position < game.train.front_position() {
+            continue;
+        }
+
         // generate intermediate signals between this and previous junction
         let dist = junc.start_position - prev_junc.start_position;
 
-        let mut num_signals = (dist / SIGNAL_SEPERATION).abs().round() as usize;
-        // number of signals between junctions should be at least one
+        let num_signals = (dist / SIGNAL_SEPERATION).abs().round() as usize;
         if num_signals == 0 {
-            num_signals = 1;
+            continue;
         }
 
         let sep = dist / ((num_signals + 1) as f64);
@@ -170,4 +181,10 @@ pub fn generate(game: &mut Game) {
     generate_signals(game);
     generate_speed_limits(game);
     generate_trees(game);
+}
+
+pub fn cleanup(game: &mut Game) {
+    let train_pos = game.train.get_position_meters();
+    game.signals.cleanup(train_pos);
+    game.trees.cleanup(train_pos);
 }

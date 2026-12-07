@@ -13,8 +13,8 @@ use std::{
 };
 
 use crate::{
-    generation::{Trees, generate},
-    render::{DynamicRender, StaticRender},
+    generation::{Trees, cleanup, generate},
+    render::{DynamicRender, Element, Position, StaticRender},
     signal::Signals,
     station::Station,
     track_gen::TrackPieces,
@@ -107,10 +107,9 @@ impl StaticRender for Game {
         self.trees.render(train_pos)?;
         for station in &self.stations {
             station.render(train_pos)?;
-        };
+        }
         self.train.render()?;
         self.signals.render(train_pos)?;
-        // self.train.render_ui()?;
 
         // move cursor to corner
         stdout().execute(cursor::MoveTo(0, 0))?;
@@ -173,29 +172,23 @@ pub fn tick(game: &mut Game, input: Option<Input>) -> Result<Action> {
     if game.train.is_at_station(game.next_station()) && game.train.get_speed() == 0.0 {
         // generate more track
         generate(game);
+        // remove everything behind the train
+        cleanup(game);
     }
 
     // render game
     game.render()?;
 
-    // FIXME: temporary station position
-    // Element {
-    //     lines: vec![
-    //         format!(
-    //             "Next station: {:.0}m",
-    //             game.next_station.get_position_meters() - game.train.front_position()
-    //         ),
-    //         format!("current position: {}", game.train.get_position_meters()),
-    //         format!(
-    //             "speed limit: {}",
-    //             game.signals.get_line_speed(game.train.front_position())
-    //         ),
-    //         format!("ticks: {}", game.tick_counter), // format!("signals: {:?}", game.signals),
-    //                                                  // format!("tracks: {:?}", game.tracks),
-    //     ],
-    //     position: Position { x: 30, y: 10 },
-    // }
-    // .render()?;
+    // FIXME: temporary debug
+    Element {
+        lines: vec![
+            format!("signals: {:?}", game.signals.signals().len()),
+            format!("signs: {:?}", game.signals.signs().len()),
+            format!("trees: {:?}", game.trees.trees.len()), // format!("tracks: {:?}", game.tracks),
+        ],
+        position: Position { x: 30, y: 20 },
+    }
+    .render()?;
 
     // move cursor to corner
     stdout().execute(cursor::MoveTo(0, 0))?;

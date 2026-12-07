@@ -408,4 +408,29 @@ impl Signals {
         let signs_iter = self.speed_signs.iter().map(|s| s as &dyn ControlPoint);
         signals_iter.chain(signs_iter)
     }
+
+    pub fn cleanup(&mut self, train_position: f64) {
+        let new_signals: Vec<Signal> = self
+            .signals
+            .iter()
+            .cloned()
+            // only keep the signals in front of the train
+            .filter(|s| s.position_meters() >= train_position)
+            .collect();
+        self.signals = new_signals;
+
+        let new_signs: Vec<SpeedSign> = self
+            .speed_signs
+            .iter()
+            .cloned()
+            // only keep the signals in front of the train
+            .filter(|s| s.position_meters() >= train_position)
+            .collect();
+        self.speed_signs = new_signs
+    }
+
+    pub fn wipe(&mut self) {
+        self.signals = Vec::new();
+        self.speed_signs = Vec::new();
+    }
 }
