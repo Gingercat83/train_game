@@ -2,10 +2,7 @@ use anyhow::Result;
 use color_print::cformat;
 
 use crate::{
-    Action, Input, TICKS_PER_SECOND,
-    render::{Element, METERS_PER_CHAR, Position, StaticRender, TRACK_Y},
-    signal::Signals,
-    train_control::{
+    Action, Input, TICKS_PER_SECOND, is_overlapping, render::{Element, METERS_PER_CHAR, Position, StaticRender, TRACK_Y}, signal::Signals, station::Station, train_control::{
         EMERGENCY_BRAKE_THRESHOLD, PENALTY_BRAKE_THRESHOLD, SpeedEnforcement, StandardTrainControl,
         TrainControl,
     },
@@ -340,6 +337,20 @@ impl Train {
             Input::Right => self.decrease_brake(),
             Input::EBrake => self.brake_setting = Brake::Emergency,
         }
+    }
+
+    pub fn is_at_station(&self, station: &Station) -> bool {
+        let train_front_pos = self.front_position();
+        let train_rear_pos = self.rear_position();
+
+        let station_start = station.get_position_meters();
+        let station_end = station.get_end_position();
+
+        let is_at_station = is_overlapping(
+            (train_rear_pos, train_front_pos),
+            (station_start, station_end),
+        );
+        is_at_station
     }
 
     //     pub fn render_ui(&self) -> Result<()> {

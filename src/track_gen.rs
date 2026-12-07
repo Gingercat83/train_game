@@ -24,8 +24,8 @@ pub struct TrackPiece {
 
 impl TrackPiece {
     fn track_generate() -> Self {
-        const MIN_LENGTH: f64 = 150.0;
-        const MAX_LENGTH: f64 = 1000.0;
+        const MIN_LENGTH: f64 = 500.0;//150.0;
+        const MAX_LENGTH: f64 = 3000.0;//1000.0;
 
         let length: f64 = random_range(MIN_LENGTH..MAX_LENGTH);
         
@@ -217,5 +217,7 @@ impl TrackPieces {
 
         // generate the station track
         self.add_piece(TrackPiece::generate(TrackPieceType::Station));
+        // generate a junction after the station
+        self.add_piece(TrackPiece::generate(TrackPieceType::Junction));
     }
 }

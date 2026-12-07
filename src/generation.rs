@@ -4,8 +4,8 @@ use rand::random_range;
 
 use crate::{
     Game,
-    render::{DynamicRender, Element, Entity, Position},
     control_point::{Signal, SpeedSign, SpeedSignType},
+    render::{DynamicRender, Element, Entity, Position},
     station::{MAX_STATION_DIST, MIN_STATION_DIST, STATION_LENGTH, Station},
     track_gen::TrackPieceType,
 };
@@ -53,10 +53,17 @@ impl Trees {
 }
 
 fn generate_trees(game: &mut Game) {
-    let mut tree_pos: f64 = 0.0;
-    let station_pos = game.next_station.get_position_meters();
+    let last_tree_pos: f64 = game
+        .trees
+        .trees
+        .last()
+        .map(|t| t.position_meters)
+        .unwrap_or(0.0);
+    let mut tree_pos: f64 = last_tree_pos;
+    let station_pos = game.next_station().get_position_meters();
+    let stop_gen_pos = station_pos + TREE_DIST * 6.0;
 
-    while tree_pos < station_pos {
+    while tree_pos < stop_gen_pos {
         game.trees.add_tree(tree_pos);
         tree_pos += TREE_DIST;
     }
@@ -72,13 +79,14 @@ fn generate_station(game: &mut Game) {
     let station_position =
         (station_track.start_position + station_track.track.length) - (STATION_LENGTH * 2.0);
 
-    game.next_station = Station::new(station_position);
+    game.stations.push(Station::new(station_position));
 }
 
 fn generate_signals(game: &mut Game) {
-    // generate signal after station
-    game.signals
-        .add_signal(Signal::new(game.next_station.get_position_meters() + 160.0));
+    // // generate signal after station
+    // game.signals.add_signal(Signal::new(
+    //     game.next_station().get_position_meters() + 160.0,
+    // ));
 
     let junctions: Box<[_]> = game.tracks.get_junctions().collect();
 
@@ -90,13 +98,22 @@ fn generate_signals(game: &mut Game) {
         signal.speed_limit = Some(junc.track.speed_limit);
         game.signals.add_signal(signal);
 
+        // if this is the last junction, do not generate signals before it
+        // because it is at the station
+        if i == junctions.len() - 1 {
+            continue
+        }
+
+        // get the previous junction if it exists
+        // if not, then this is the first junction so we should skip
+        // generating signals before it
         let prev_junc = if i > 0 { &junctions[i - 1] } else { continue };
 
         // generate intermediate signals between this and previous junction
         let dist = junc.start_position - prev_junc.start_position;
 
-        // number of signals between junctions should be at least one
         let mut num_signals = (dist / SIGNAL_SEPERATION).abs().round() as usize;
+        // number of signals between junctions should be at least one
         if num_signals == 0 {
             num_signals = 1;
         }

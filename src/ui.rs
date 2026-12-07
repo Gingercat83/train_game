@@ -4,7 +4,7 @@ use anyhow::Result;
 use color_print::cformat;
 
 use crate::{
-    Game, is_overlapping,
+    Game,
     render::{Element, MAX_WIDTH, Position, StaticRender, TRACK_Y},
     signal::MIN_SPEED_LIMIT,
     train::{Brake, Throttle, Train},
@@ -271,19 +271,16 @@ pub fn render_signals_ui(game: &Game) -> Result<()> {
 }
 
 pub fn render_next_station_ui(game: &Game) -> Result<()> {
-    let train_front_pos = game.train.front_position();
-    let train_rear_pos = game.train.rear_position();
+    let next_station = game.next_station();
 
-    let station_start = game.next_station.get_position_meters();
-    let station_end = game.next_station.get_end_position();
+    let train_front_pos = game.train.front_position();
+
+    let station_start = next_station.get_position_meters();
 
     let distance_meters = station_start - train_front_pos;
     let distance_km = distance_meters / 1000.0;
 
-    let is_at_station = is_overlapping(
-        (train_rear_pos, train_front_pos),
-        (station_start, station_end),
-    );
+    let is_at_station = game.train.is_at_station(next_station);
 
     let message = if !is_at_station {
         cformat!("Next station: ")
@@ -292,11 +289,13 @@ pub fn render_next_station_ui(game: &Game) -> Result<()> {
             } else {
                 cformat!("<g,bold>{:.0}m</>", distance_meters)
             }
-    } else {
+    } else if game.train.get_speed() > 0.0 {
         cformat!("Stop at the station")
+    } else {
+        cformat!("<y>Stopped at station</>")
     };
 
-    let station_name = game.next_station.get_name();
+    let station_name = next_station.get_name();
 
     Element {
         lines: vec![message, cformat!("<c,bold>{}</>", station_name)],

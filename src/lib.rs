@@ -66,7 +66,7 @@ pub enum Input {
 pub struct Game {
     pub train: Train,
     pub trees: Trees,
-    pub next_station: Station,
+    pub stations: Vec<Station>,
     pub signals: Signals,
     pub tracks: TrackPieces,
     pub tick_counter: u64,
@@ -77,7 +77,7 @@ impl Game {
         Game {
             train: Train::new(NUM_TRAIN_CARS),
             trees: Trees::new(),
-            next_station: Station::new(0.0),
+            stations: vec![Station::new(0.0)],
             signals: Signals::new(),
             tracks: TrackPieces::new(),
             tick_counter: 0,
@@ -91,6 +91,10 @@ impl Game {
 
         self.train.tick(&self.signals)
     }
+
+    pub fn next_station(&self) -> &Station {
+        self.stations.last().unwrap()
+    }
 }
 
 impl StaticRender for Game {
@@ -101,7 +105,9 @@ impl StaticRender for Game {
 
         render_ui(self)?;
         self.trees.render(train_pos)?;
-        self.next_station.render(train_pos)?;
+        for station in &self.stations {
+            station.render(train_pos)?;
+        };
         self.train.render()?;
         self.signals.render(train_pos)?;
         // self.train.render_ui()?;
@@ -162,6 +168,12 @@ pub fn tick(game: &mut Game, input: Option<Input>) -> Result<Action> {
 
     // update game
     let result = game.update();
+
+    // check if the train is stopped at the station
+    if game.train.is_at_station(game.next_station()) && game.train.get_speed() == 0.0 {
+        // generate more track
+        generate(game);
+    }
 
     // render game
     game.render()?;
