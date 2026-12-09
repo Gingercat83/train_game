@@ -25,7 +25,7 @@ pub struct TrackPiece {
 impl TrackPiece {
     fn track_generate() -> Self {
         const MIN_LENGTH: f64 = 500.0;//150.0;
-        const MAX_LENGTH: f64 = 3000.0;//1000.0;
+        const MAX_LENGTH: f64 = 1500.0;
 
         let length: f64 = random_range(MIN_LENGTH..MAX_LENGTH);
         

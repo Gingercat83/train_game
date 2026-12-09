@@ -2,7 +2,8 @@ use anyhow::Result;
 use color_print::cformat;
 
 use crate::{
-    render::{DynamicRender, Element, Entity, Position, TRACK_Y},
+    TICKS_PER_SECOND,
+    render::{DynamicRender, Element, Entity, FlashingRender, Position, TRACK_Y},
     signal::{DECELERATION, calc_stopping_distance},
 };
 
@@ -10,7 +11,7 @@ use crate::{
 pub struct SpeedControl {
     pub limit: Option<u16>,
     pub reduction: Option<u16>,
-    pub is_permanent: bool,
+    // pub is_permanent: bool,
 }
 
 pub trait ControlPoint {
@@ -59,12 +60,10 @@ impl ControlPoint for SpeedSign {
             SpeedSignType::Limit(lim) => SpeedControl {
                 limit: Some(lim),
                 reduction: None,
-                is_permanent: true,
             },
             SpeedSignType::Reduction(red) => SpeedControl {
                 limit: None,
                 reduction: Some(red),
-                is_permanent: true,
             },
         }
     }
@@ -101,11 +100,25 @@ impl SpeedSign {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum SignalState {
+
+pub enum SignalColor {
     #[default]
     Red,
-    Yellow(SpeedControl),
-    Green(SpeedControl),
+    Yellow,
+    Green,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SignalState {
+    pub color: SignalColor,
+    pub is_flashing: bool,
+    pub speed: SpeedControl,
+}
+
+impl SignalState {
+    fn is_red(&self) -> bool {
+        self.color == SignalColor::Red && !self.is_flashing
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -117,60 +130,21 @@ pub struct Signal {
 
 impl ControlPoint for Signal {
     fn speed_control(&self) -> SpeedControl {
-        use SignalState as S;
-
-        match self.state {
-            S::Red => SpeedControl {
+        // solid red signal: stop (speed limit 0)
+        if self.state.color == SignalColor::Red && !self.state.is_flashing {
+            SpeedControl {
                 limit: Some(0),
                 reduction: None,
-                is_permanent: false,
-            },
-            S::Yellow(SpeedControl {
-                mut limit,
-                reduction,
-                ..
-            }) => {
-                // signal has a permanent speed limit
-                if let Some(perm_limit) = self.speed_limit {
-                    if let Some(lim) = limit {
-                        limit = Some(perm_limit.min(lim));
-                    } else {
-                        limit = Some(perm_limit)
-                    }
-                };
-
-                SpeedControl {
-                    limit,
-                    reduction,
-                    // a yellow signal is never permanent because it could
-                    // change to green
-                    is_permanent: false,
-                }
             }
-            S::Green(SpeedControl {
-                mut limit,
-                reduction,
-                ..
-            }) => {
-                // a green signal is permanent if it has a junction speed limit
-                // and its speed limit is not lowered by the next signal.
-                let is_permanent = limit.is_some() && limit == self.speed_limit;
-
-                // signal has a permanent speed limit
-                if let Some(perm_limit) = self.speed_limit {
-                    if let Some(lim) = limit {
-                        limit = Some(perm_limit.min(lim));
-                    } else {
-                        limit = Some(perm_limit)
-                    }
-                };
-
-                SpeedControl {
-                    limit,
-                    reduction,
-                    is_permanent,
-                }
+        }
+        // solid yellow signal: stop ahead (speed reduction 0)
+        else if self.state.color == SignalColor::Yellow && !self.state.is_flashing {
+            SpeedControl {
+                reduction: Some(0),
+                ..self.state.speed
             }
+        } else {
+            self.state.speed
         }
     }
 
@@ -179,16 +153,27 @@ impl ControlPoint for Signal {
     }
 }
 
-impl DynamicRender for Signal {
-    fn render(&self, position_meters: f64) -> Result<()> {
-        use SignalState as S;
-
-        let signal_light = match self.state {
-            S::Red => cformat!("<r!,bold>x</>"),
-            S::Yellow(_) => cformat!("<y!,bold>o</>"),
-            S::Green(_) => cformat!("<g!,bold>*</>"),
+impl FlashingRender for Signal {
+    fn render(&self, position_meters: f64, tick: u64) -> Result<()> {
+        let flashing_interval = (tick * 2 / TICKS_PER_SECOND) % 2 == 0;
+        // flashing signal turns off
+        let signal_light = if self.state.is_flashing && flashing_interval {
+            match self.state.color {
+                SignalColor::Red => cformat!("<black!>x</>"),
+                SignalColor::Yellow => cformat!("<black!>o</>"),
+                SignalColor::Green => cformat!("<black!>*</>"),
+            }
+        }
+        // solid signal or flashing turns on
+        else {
+            match self.state.color {
+                SignalColor::Red => cformat!("<r!,bold>x</>"),
+                SignalColor::Yellow => cformat!("<y!,bold>o</>"),
+                SignalColor::Green => cformat!("<g!,bold>*</>"),
+            }
         };
 
+        // render signal light portion
         Entity {
             position_meters: self.position_meters,
             element: Element {
@@ -207,24 +192,78 @@ impl DynamicRender for Signal {
         }
         .render(position_meters)?;
 
-        let speed_display = match self.state {
-            S::Red => cformat!("<black>___</>"),
-            S::Yellow(speed) | S::Green(speed) => {
-                let SpeedControl {
-                    limit, reduction, ..
-                } = speed;
-                match (limit, reduction) {
-                    (None, None) | (None, Some(0)) => cformat!("<black!>___</>"),
-                    (_, Some(0)) if self.speed_limit.is_none() => cformat!("<black!>___</>"),
-                    (Some(limit), None) => cformat!("<w!,bold>{limit:3}</>"),
-                    (None, Some(red)) => cformat!("<y!,i>{red:3}</>"),
-                    (Some(limit), Some(red)) if (limit <= red || red == 0) => {
-                        cformat!("<w!,bold>{limit:3}</>")
-                    }
-                    (Some(_), Some(red)) => cformat!("<y!,i>{red:3}</>"),
+        // number to display
+        let display_num;
+        // whether to display a speed limit or reduction
+        let display_reduction;
+
+        // stop signal: display nothing
+        if self.state.color == SignalColor::Red && !self.state.is_flashing {
+            display_num = None;
+            display_reduction = false;
+        }
+        // solid yellow signal: show speed limit if it exists
+        else if self.state.color == SignalColor::Yellow && !self.state.is_flashing {
+            // only display a speed limit if the signal has a permanent speed limit
+            // if the signal would otherwise show line speed, do not show speed limit
+            display_num = if self.speed_limit.is_some() {
+                self.state.speed.limit
+            } else {
+                None
+            };
+            display_reduction = false;
+        }
+        // proceed signal
+        else {
+            let SpeedControl { limit, reduction } = self.state.speed;
+            match (limit, reduction) {
+                (None, None) => {
+                    display_num = None;
+                    display_reduction = false;
+                }
+                (Some(lim), None) => {
+                    display_num = Some(lim);
+                    display_reduction = false;
+                }
+                (None, Some(red)) => {
+                    display_num = Some(red);
+                    display_reduction = true;
+                }
+                (Some(lim), Some(red)) => {
+                    display_num = Some(lim.min(red));
+                    display_reduction = red < lim;
                 }
             }
+        }
+
+        let speed_display = if let Some(num) = display_num {
+            if display_reduction {
+                cformat!("<y!,i>{num:3}</>")
+            } else {
+                cformat!("<w!,bold>{num:3}</>")
+            }
+        } else {
+            cformat!("<black!>___</>")
         };
+
+        // let speed_display = match self.state {
+        //     S::Red => cformat!("<black>___</>"),
+        //     S::Yellow(speed) | S::Green(speed) => {
+        //         let SpeedControl {
+        //             limit, reduction, ..
+        //         } = speed;
+        //         match (limit, reduction) {
+        //             (None, None) | (None, Some(0)) => cformat!("<black!>___</>"),
+        //             (_, Some(0)) if self.speed_limit.is_none() => cformat!("<black!>___</>"),
+        //             (Some(limit), None) => cformat!("<w!,bold>{limit:3}</>"),
+        //             (None, Some(red)) => cformat!("<y!,i>{red:3}</>"),
+        //             (Some(limit), Some(red)) if (limit <= red || red == 0) => {
+        //                 cformat!("<w!,bold>{limit:3}</>")
+        //             }
+        //             (Some(_), Some(red)) => cformat!("<y!,i>{red:3}</>"),
+        //         }
+        //     }
+        // };
 
         Entity {
             position_meters: self.position_meters,
@@ -255,9 +294,6 @@ impl Signal {
     }
 
     pub fn is_clear(&self) -> bool {
-        match self.state {
-            SignalState::Red => false,
-            _ => true,
-        }
+        !self.state.is_red()
     }
 }

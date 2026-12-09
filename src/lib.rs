@@ -14,7 +14,7 @@ use std::{
 
 use crate::{
     generation::{Trees, cleanup, generate},
-    render::{DynamicRender, Element, Position, StaticRender},
+    render::{DynamicRender, FlashingRender, StaticRender},
     signal::Signals,
     station::Station,
     track_gen::TrackPieces,
@@ -109,7 +109,7 @@ impl StaticRender for Game {
             station.render(train_pos)?;
         }
         self.train.render()?;
-        self.signals.render(train_pos)?;
+        self.signals.render(train_pos, self.tick_counter)?;
 
         // move cursor to corner
         stdout().execute(cursor::MoveTo(0, 0))?;
@@ -178,17 +178,6 @@ pub fn tick(game: &mut Game, input: Option<Input>) -> Result<Action> {
 
     // render game
     game.render()?;
-
-    // FIXME: temporary debug
-    Element {
-        lines: vec![
-            format!("signals: {:?}", game.signals.signals().len()),
-            format!("signs: {:?}", game.signals.signs().len()),
-            format!("trees: {:?}", game.trees.trees.len()), // format!("tracks: {:?}", game.tracks),
-        ],
-        position: Position { x: 30, y: 20 },
-    }
-    .render()?;
 
     // move cursor to corner
     stdout().execute(cursor::MoveTo(0, 0))?;

@@ -5,8 +5,8 @@ use rand::random_bool;
 
 use crate::{
     TICKS_PER_SECOND,
-    control_point::{ControlPoint, Signal, SignalState, SpeedControl, SpeedSign},
-    render::{DynamicRender, METERS_PER_CHAR},
+    control_point::{ControlPoint, Signal, SignalColor, SignalState, SpeedControl, SpeedSign},
+    render::{DynamicRender, FlashingRender, METERS_PER_CHAR},
 };
 
 pub const MAX_SPEED_LIMIT: u16 = 160;
@@ -42,10 +42,10 @@ pub struct Signals {
     speed_signs: Vec<SpeedSign>,
 }
 
-impl DynamicRender for Signals {
-    fn render(&self, position_meters: f64) -> Result<()> {
+impl FlashingRender for Signals {
+    fn render(&self, position_meters: f64, tick: u64) -> Result<()> {
         for signal in &self.signals {
-            signal.render(position_meters)?;
+            signal.render(position_meters, tick)?;
         }
         for sign in &self.speed_signs {
             sign.render(position_meters)?;
@@ -90,7 +90,8 @@ impl Signals {
             bail!("Signal #{index} does not exist")
         };
 
-        sig.state = SignalState::Red;
+        sig.state.color = SignalColor::Red;
+        sig.state.is_flashing = false;
 
         self.update_signals();
 
@@ -106,7 +107,7 @@ impl Signals {
             bail!("Signal #{index} does not exist")
         };
 
-        sig.state = SignalState::Green(SpeedControl::default());
+        sig.state.color = SignalColor::Green;
 
         self.update_signals();
 
@@ -123,14 +124,15 @@ impl Signals {
             bail!("Signal #{index} does not exist")
         };
 
-        this_sig.state = SignalState::Green(SpeedControl::default());
+        this_sig.state.color = SignalColor::Green;
 
         let next_sig = self
             .signals
             .get_mut(index - 1)
             .expect("just checked that index is not zero");
 
-        next_sig.state = SignalState::Red;
+        next_sig.state.color = SignalColor::Red;
+        next_sig.state.is_flashing = false;
 
         self.update_signals();
 
@@ -153,9 +155,10 @@ impl Signals {
         for (i, signal) in self.signals.iter_mut().enumerate() {
             // we sill want the last signal to be red
             if i == 0 {
-                signal.state = SignalState::Red;
+                signal.state.color = SignalColor::Red;
+                signal.state.is_flashing = false;
             } else {
-                signal.state = SignalState::Green(SpeedControl::default());
+                signal.state.color = SignalColor::Green;
             }
         }
 
@@ -179,36 +182,38 @@ impl Signals {
                 continue;
             }
 
+            // get the signals
             let next_signal = signals_copy[i - 1].clone();
             let this_signal = &mut signals_copy[i];
 
+            // distance between signals
             let dist = next_signal.position_meters() - this_signal.position_meters();
 
+            // line speed at this signal
             let line_speed = self.get_line_speed(this_signal.position_meters());
+            // line speed at next signal
             let next_line_speed = self.get_line_speed(next_signal.position_meters());
 
-            // Update Logic:
-            // - if the next signal is red, this signal should be yellow
-            // and should have a speed limit that allows train to stop in time.
-            // - if the next signal is showing a speed limit below a certain
-            // threshold, it this signal should show yellow with the speed
-            // reduction.
-            // - if the next signal has a speed limit above the threshold or
-            // is showing line speed, this signal should be green and show
-            // the speed reduction if necessary.
-
             let next_signal_speed = next_signal.speed_control();
+
+            // get speed limit at next signal
             let next_speed_limit = next_signal_speed
                 .limit
                 .unwrap_or(next_line_speed)
                 .min(next_signal.speed_limit.unwrap_or(next_line_speed));
 
-            // let this_signal_speed = this_signal.speed_control();
+            // there may not be a speed reduction
+            // the signal should not show a reduction if the reduction
+            // would be higher than line speed
+            let reduction_maybe = if next_speed_limit < next_line_speed {
+                Some(next_speed_limit)
+            } else {
+                None
+            };
+
+            // absolute max speed at this signal
+            // the displayed speed limit may be lower than this
             let this_speed_limit = this_signal.speed_limit.unwrap_or(line_speed);
-            // this_signal_speed
-            //     .limit
-            //     .unwrap_or(line_speed)
-            //     .min(this_signal.speed_limit.unwrap_or(line_speed));
 
             // find the max speed for this signal
             // if the next signal has a reduced speed limit, calculate the max speed
@@ -226,46 +231,65 @@ impl Signals {
             let max_speed = max_speed.min(this_speed_limit);
 
             // check max speed against line speed
+            // the signal should not display a limit higher than line speed
             let max_speed_maybe = if max_speed < line_speed {
                 Some(max_speed)
             } else {
                 None
             };
 
-            // let this_signal = &mut signals_copy[i];
-
             // next signal is red
-            if next_speed_limit == 0 {
-                this_signal.state = SignalState::Yellow(SpeedControl {
-                    limit: max_speed_maybe,
-                    reduction: Some(0),
-                    is_permanent: false,
-                })
+            // this signal should be solid yellow and optionally displaying speed limit
+            if !next_signal.is_clear() || next_speed_limit == 0 {
+                this_signal.state = SignalState {
+                    color: SignalColor::Yellow,
+                    is_flashing: false,
+                    speed: SpeedControl {
+                        limit: max_speed_maybe,
+                        reduction: Some(0),
+                    },
+                }
             }
-            // next signal's speed limit is below threshold
-            else if next_speed_limit < this_speed_limit
-                && next_speed_limit < next_line_speed
-                && next_speed_limit <= YELLOW_SIGNAL_THRESHOLD
+            // next signal is solid yellow or its speed limit is below threshold
+            // this signal should be flashing yellow and optionally display a reduction
+            else if (next_signal.state.color == SignalColor::Yellow
+                && !next_signal.state.is_flashing)
+                || (next_speed_limit < this_speed_limit
+                    && next_speed_limit < next_line_speed
+                    && next_speed_limit <= YELLOW_SIGNAL_THRESHOLD)
             {
-                this_signal.state = SignalState::Yellow(SpeedControl {
-                    limit: Some(max_speed),
-                    reduction: Some(next_speed_limit),
-                    is_permanent: false,
-                })
+                this_signal.state = SignalState {
+                    color: SignalColor::Yellow,
+                    is_flashing: true,
+                    speed: SpeedControl {
+                        limit: max_speed_maybe,
+                        reduction: reduction_maybe,
+                    },
+                }
             }
-            // next signal's speed limit is not too low
+            // next signal has a reduced speed limit
+            // this signal should be flashing green and show the reduction
+            else if reduction_maybe.is_some() {
+                this_signal.state = SignalState {
+                    color: SignalColor::Green,
+                    is_flashing: true,
+                    speed: SpeedControl {
+                        limit: max_speed_maybe,
+                        reduction: reduction_maybe,
+                    },
+                }
+            }
+            // no reduction at next signal
+            // this signal should be solid green and optionally display speed limit
             else {
-                let reduction =
-                    if next_speed_limit < this_speed_limit && next_speed_limit < next_line_speed {
-                        Some(next_speed_limit)
-                    } else {
-                        None
-                    };
-                this_signal.state = SignalState::Green(SpeedControl {
-                    limit: max_speed_maybe,
-                    reduction,
-                    is_permanent: false,
-                })
+                this_signal.state = SignalState {
+                    color: SignalColor::Green,
+                    is_flashing: false,
+                    speed: SpeedControl {
+                        limit: max_speed_maybe,
+                        reduction: None,
+                    },
+                }
             }
         }
 
@@ -274,7 +298,7 @@ impl Signals {
     }
 
     pub fn set_random_stop_signals(&mut self) {
-        const RED_CHANCE: f64 = 0.2;
+        const RED_CHANCE: f64 = 0.1;
         for i in 0..self.signals.len() {
             if random_bool(RED_CHANCE) {
                 self.set_signal_stop(i).unwrap();
@@ -303,7 +327,7 @@ impl Signals {
         for i in (1..self.signals.len()).rev() {
             let signal = &self.signals[i];
             // signal is in front of the train and is red
-            if signal.position_meters() > train_position && signal.state == SignalState::Red {
+            if signal.position_meters() > train_position && !signal.is_clear() {
                 red_signal_index = i;
                 break;
             }

@@ -1,13 +1,11 @@
+use std::{thread::sleep, time::Duration};
+
 use crate::{
-    control_point::{
-        Signal, SignalState, SpeedControl, SpeedSign, SpeedSignType,
-    },
+    TICKS_PER_SECOND,
+    control_point::{Signal, SpeedSign, SpeedSignType},
     is_overlapping,
-    render::DynamicRender,
-    signal::{
-        DECELERATION, Signals, 
-        calc_start_speed, calc_stopping_distance,
-    },
+    render::{DynamicRender, FlashingRender},
+    signal::{DECELERATION, Signals, calc_start_speed, calc_stopping_distance},
     station::{STATION_LENGTH, generate_station_name},
     track_gen::{TrackPiece, TrackPieceType, TrackPieces},
 };
@@ -39,58 +37,6 @@ fn render_signs() {
     SpeedSign::new(SpeedSignType::Reduction(60), 160.0)
         .render(0.0)
         .unwrap();
-}
-
-#[test]
-fn render_signals() {
-    use SignalState as S;
-
-    clearscreen::clear().unwrap();
-    let mut sig = Signal::new(240.0);
-
-    sig.render(210.0).unwrap();
-
-    sig.state = S::Yellow(SpeedControl {
-        limit: None,
-        reduction: Some(0),
-        is_permanent: false,
-    });
-    sig.render(180.0).unwrap();
-
-    sig.state = S::Yellow(SpeedControl {
-        limit: Some(40),
-        reduction: Some(40),
-        is_permanent: false,
-    });
-    sig.render(150.0).unwrap();
-
-    sig.state = S::Yellow(SpeedControl {
-        limit: Some(100),
-        reduction: Some(60),
-        is_permanent: false,
-    });
-    sig.render(120.0).unwrap();
-
-    sig.state = S::Green(SpeedControl {
-        limit: None,
-        reduction: None,
-        is_permanent: false,
-    });
-    sig.render(90.0).unwrap();
-
-    sig.state = S::Green(SpeedControl {
-        limit: Some(60),
-        reduction: Some(100),
-        is_permanent: false,
-    });
-    sig.render(60.0).unwrap();
-
-    sig.state = S::Green(SpeedControl {
-        limit: None,
-        reduction: Some(120),
-        is_permanent: false,
-    });
-    sig.render(30.0).unwrap();
 }
 
 #[test]
@@ -146,26 +92,32 @@ fn test_signals() {
         signals.add_signal(Signal::new(pos));
     }
 
-    // signals.set_signal_speed_limit(1, Some(50)).unwrap();
+    signals.set_signal_speed_limit(1, Some(60)).unwrap();
     // signals.set_signal_speed_limit(4, Some(150)).unwrap();
 
     signals.add_sign(SpeedSign::new(SpeedSignType::Limit(80), 20.0));
-    let s_sign = SpeedSign::new(SpeedSignType::Limit(70), 240.0);
-    let r_sign = s_sign.reduction_sign(80).unwrap();
-    signals.add_sign(s_sign);
-    signals.add_sign(r_sign);
+
+    // let s_sign = SpeedSign::new(SpeedSignType::Limit(70), 240.0);
+    // let r_sign = s_sign.reduction_sign(80).unwrap();
+    // signals.add_sign(s_sign);
+    // signals.add_sign(r_sign);
 
     signals.nudge_signs();
 
     // this will also call update_signals()
     signals.clear_all_signals();
 
-    signals.set_random_stop_signals();
+    // signals.set_random_stop_signals();
 
     // signals.set_signal_stop(3).unwrap();
     // signals.set_stop_next(3).unwrap();
 
-    signals.render(0.0).unwrap();
+    for tick in 0..(TICKS_PER_SECOND * 6) {
+        signals.render(0.0, tick).unwrap();
+        sleep(Duration::from_millis(1000 / TICKS_PER_SECOND));
+    }
+
+    dbg!(signals);
 }
 
 #[test]

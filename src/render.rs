@@ -14,6 +14,10 @@ pub trait DynamicRender {
     fn render(&self, position_meters: f64) -> Result<()>;
 }
 
+pub trait FlashingRender {
+    fn render(&self, position_meters: f64, tick: u64) -> Result<()>;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     pub x: u16,
