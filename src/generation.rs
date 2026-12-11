@@ -181,6 +181,8 @@ pub fn generate(game: &mut Game) {
     generate_signals(game);
     generate_speed_limits(game);
     generate_trees(game);
+    // reset train control
+    game.train.reset_train_control(&game.signals);
 }
 
 pub fn cleanup(game: &mut Game) {

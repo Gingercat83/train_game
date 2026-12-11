@@ -24,11 +24,11 @@ pub struct TrackPiece {
 
 impl TrackPiece {
     fn track_generate() -> Self {
-        const MIN_LENGTH: f64 = 500.0;//150.0;
+        const MIN_LENGTH: f64 = 500.0; //150.0;
         const MAX_LENGTH: f64 = 1500.0;
 
         let length: f64 = random_range(MIN_LENGTH..MAX_LENGTH);
-        
+
         let mut min_speed = MIN_LINE_SPEED;
         let mut max_speed = MAX_SPEED_LIMIT;
 
@@ -194,12 +194,15 @@ impl TrackPieces {
         let mut segments_since_prev_junction: usize = 0;
 
         // generate the starting segments
-        self.add_piece(TrackPiece {
-            length: 300.0,
-            speed_limit: MAX_SPEED_LIMIT,
-            track_type: TrackPieceType::Track,
-        });
-        self.add_piece(TrackPiece::generate(TrackPieceType::Junction));
+        // only if there are no tracks yet
+        if current_length == 0.0 {
+            self.add_piece(TrackPiece {
+                length: 300.0,
+                speed_limit: MAX_SPEED_LIMIT,
+                track_type: TrackPieceType::Track,
+            });
+            self.add_piece(TrackPiece::generate(TrackPieceType::Junction));
+        }
 
         // keep adding tracks until target length is reached
         while self.total_length() < target_length {

@@ -17,6 +17,7 @@ pub struct SpeedEnforcement {
 pub trait TrainControl: Debug {
     fn update(&mut self, signals: &Signals, train_position: f64);
     fn get_speed_enforcement(&self) -> SpeedEnforcement;
+    fn reset(&mut self, signals: &Signals, train_position: f64);
 }
 
 #[derive(Debug)]
@@ -31,6 +32,7 @@ impl TrainControl for DebugTrainControl {
             stop_close: false,
         }
     }
+    fn reset(&mut self, _signals: &Signals, _train_position: f64) {}
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -81,6 +83,29 @@ impl TrainControl for StandardTrainControl {
             limit,
             reduction,
             stop_close,
+        }
+    }
+
+    fn reset(&mut self, signals: &Signals, train_position: f64) {
+        let signals_arr = signals.signals();
+        let (_, next_signal) = self.detect_control_points(signals_arr, train_position);
+
+        if let Some(next_signal) = next_signal {
+            let SpeedControl {
+                limit, reduction, ..
+            } = next_signal.speed_control();
+
+            if let Some(limit) = limit {
+                self.signal_speed.speed_limit = limit;
+            } else {
+                self.signal_speed.speed_limit = MAX_SPEED_LIMIT;
+            }
+
+            if let Some(reduction) = reduction {
+                self.signal_speed.speed_reduction = reduction;
+            } else {
+                self.signal_speed.speed_reduction = MAX_SPEED_LIMIT;
+            }
         }
     }
 }
