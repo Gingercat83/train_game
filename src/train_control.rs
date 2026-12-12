@@ -87,24 +87,31 @@ impl TrainControl for StandardTrainControl {
     }
 
     fn reset(&mut self, signals: &Signals, train_position: f64) {
-        let signals_arr = signals.signals();
-        let (_, next_signal) = self.detect_control_points(signals_arr, train_position);
+        // reset all speed limits to max
+        self.signal_speed.speed_limit = MAX_SPEED_LIMIT;
+        self.signal_speed.speed_reduction = MAX_SPEED_LIMIT;
+        self.sign_speed.speed_limit = MAX_SPEED_LIMIT;
+        self.sign_speed.speed_reduction = MAX_SPEED_LIMIT;
 
-        if let Some(next_signal) = next_signal {
+        let signals_arr = signals.signals();
+        let (_, next_signal_maybe) = self.detect_control_points(signals_arr, train_position);
+
+        // do not update speed limit if the signal is red
+        // because the speed limit would be set to zero,
+        // causing the game to fail
+        if let Some(next_signal) = next_signal_maybe
+            && next_signal.is_clear()
+        {
             let SpeedControl {
                 limit, reduction, ..
             } = next_signal.speed_control();
 
             if let Some(limit) = limit {
                 self.signal_speed.speed_limit = limit;
-            } else {
-                self.signal_speed.speed_limit = MAX_SPEED_LIMIT;
             }
 
             if let Some(reduction) = reduction {
                 self.signal_speed.speed_reduction = reduction;
-            } else {
-                self.signal_speed.speed_reduction = MAX_SPEED_LIMIT;
             }
         }
     }
