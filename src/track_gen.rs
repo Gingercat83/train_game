@@ -25,18 +25,23 @@ pub struct TrackPiece {
 impl TrackPiece {
     fn track_generate() -> Self {
         const MIN_LENGTH: f64 = 500.0; //150.0;
-        const MAX_LENGTH: f64 = 1500.0;
+        const MAX_LENGTH: f64 = 1800.0;
 
         let length: f64 = random_range(MIN_LENGTH..MAX_LENGTH);
 
         let mut min_speed = MIN_LINE_SPEED;
         let mut max_speed = MAX_SPEED_LIMIT;
 
-        if length > 750.0 {
+        if length > 1000.0 {
+            min_speed = 140;
+        }
+        else if length > 750.0 {
             min_speed = 120;
         }
-
-        if length < 500.0 {
+        else if length > 500.0 {
+            max_speed = 140;
+        }
+        else if length <= 500.0 {
             max_speed = 100;
         }
 

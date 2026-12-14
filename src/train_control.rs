@@ -118,8 +118,8 @@ impl TrainControl for StandardTrainControl {
 }
 
 impl StandardTrainControl {
-    const FAR_DETECTION_RANGE: f64 = 250.0;
-    const CLOSE_DETECTION_RANGE: f64 = 25.0;
+    const FAR_DETECTION_RANGE: f64 = 150.0;
+    const CLOSE_DETECTION_RANGE: f64 = 10.0;
 
     pub fn new() -> Self {
         let default_spd = Speeds {
